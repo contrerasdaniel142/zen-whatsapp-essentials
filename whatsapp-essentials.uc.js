@@ -1,6 +1,7 @@
 // ==UserScript==
 // @name           WhatsApp to Essentials
 // @description    Opens WhatsApp links in your WhatsApp Web tab pinned in Essentials, without reloading it.
+// @version        1.3.5
 // @include        main
 // ==/UserScript==
 
@@ -8,7 +9,9 @@
   const WA_HOST = "web.whatsapp.com";
   const TOPIC = "http-on-modify-request";
   const MSG = "waess:result";
-  const TIMEOUT_MS = 8000;
+  // Respaldo si la página no responde. Peor caso con número: módulos 4 s + buscar contacto 3 s + abrir 5 s = 12 s;
+  // sin número: módulos 4,2 s + descarga de la lista 3 s.
+  const TIMEOUT_MS = 15000;
   let lastRequestId = 0;
   const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
 
@@ -150,7 +153,7 @@
       let chat = chats.get(wid);
       if (!chat) {
         if (typeof findChat !== "function") return fail("unavailable");
-        const result = await findChat(wid, "createChat");
+        const result = await Promise.race([findChat(wid, "createChat"), sleep(3000).then(() => null)]);
         chat = result?.chat?.id ? chats.get(result.chat.id) : null;
       }
       if (!chat) return fail("contact-not-found");
@@ -310,74 +313,80 @@
       channel.cancel(Cr.NS_BINDING_ABORTED);
 
       // Abierta solo para este enlace: vacía, o abierta hace < 3 s sin más historial (p. ej. tras l.facebook.com).
-      const justOpened = (since) => !browser.currentURI || browser.currentURI.spec === "about:blank"
-        || (since && Date.now() - since < 3000 && (browser.browsingContext?.sessionHistory?.count ?? Infinity) <= 1);
+      const blank = !browser.currentURI || browser.currentURI.spec === "about:blank";
+      const historyCount = browser.browsingContext?.sessionHistory?.count ?? Infinity;
+      const justOpened = (since) => blank || (since && Date.now() - since < 3000 && historyCount <= 1);
+      const isGlance = sourceTab.hasAttribute("zen-glance-tab") && !!window.gZenGlanceManager;
       const isPopup = !window.toolbar.visible && gBrowser.tabs.length === 1 && justOpened(windowBorn);
-      const wasBlank = !sourceTab.pinned && justOpened(tabBorn.get(sourceTab));
+      const wasBlank = !sourceTab.pinned && !isGlance && justOpened(tabBorn.get(sourceTab));
 
-      // Lo atiende la ventana de WhatsApp: si esta es una emergente que se va a cerrar, sus temporizadores morirían.
+      // Lo atiende la ventana de WhatsApp, con sus temporizadores: esta puede ser una emergente que se cierra.
       const waWin = winOf(waTab);
       const go = () => (waWin.__waessRoute || route)(waTab, link);
 
-      // Glance (vista previa de Zen): cambiar de pestaña mientras se anima la rompe y no deja cerrarla.
-      // Se espera a que acabe de abrirse, se cierra y luego se cambia a WhatsApp.
-      if (wasBlank && sourceTab.hasAttribute("zen-glance-tab") && window.gZenGlanceManager) {
-        let done = false;
-        const closeThenGo = async () => {
-          if (done) return;
-          done = true;
-          try {
-            // Igual que la X de la Glance (con noAnimation, Zen la convierte en pestaña normal en vez de cerrarla).
-            if (sourceTab.isConnected) await gZenGlanceManager.closeGlance({ onTabClose: true, skipPermitUnload: true });
-          } catch (e) {
-            console.error("[WhatsApp to Essentials]", e);
-          }
-          go();
-        };
-        window.addEventListener("GlanceOpen", () => setTimeout(closeThenGo, 50), { once: true });
-        setTimeout(closeThenGo, 1500);
+      // Glance (vista previa de Zen) abierta solo para este enlace y que es la actual: se cierra y luego se va
+      // a WhatsApp. Cualquier otra Glance se deja como está.
+      if (isGlance && (blank || historyCount <= 1) && gBrowser.selectedTab === sourceTab) {
+        closeGlanceThen(sourceTab, go);
         return;
       }
 
-      setTimeout(go, 0);
+      waWin.setTimeout(go, 0); // waWin nunca es una emergente (findWhatsAppTab las excluye): sobrevive al cierre
       if (isPopup) {
         setTimeout(() => window.close(), 0);
       } else if (wasBlank) {
-        // Si se abrió como Glance (vista previa de Zen), se cierra al acabar su animación; si no, se quita la pestaña.
-        setTimeout(() => {
-          if (!sourceTab.isConnected) return;
-          if (sourceTab.hasAttribute("zen-glance-tab") && window.gZenGlanceManager) {
-            gZenGlanceManager.closeGlance({ noAnimation: true, skipPermitUnload: true });
-          } else {
-            gBrowser.removeTab(sourceTab);
-          }
-        }, 800);
+        setTimeout(() => sourceTab.isConnected && gBrowser.removeTab(sourceTab), 800);
       }
     },
   };
 
+  // Glance: cambiar de pestaña o cerrarla mientras se anima su apertura la rompe (TypeError en Zen).
+  // Se espera a que acabe (máx. 3 s; si no, no se toca), se cierra como su X (con tope de 1,5 s por si su
+  // promesa no se resuelve) y luego se sigue siempre. Ver .egm/investigacion-glance-restauracion.md.
+  function closeGlanceThen(glanceTab, next) {
+    const glance = gZenGlanceManager;
+    const animating = () => glance.animatingOpen || glance._animating;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    (async () => {
+      const deadline = Date.now() + 3000;
+      while (animating() && Date.now() < deadline) await sleep(50);
+      // Solo si sigue siendo la Glance de este enlace (el usuario pudo cambiar de pestaña) y no es la única
+      // pestaña (entonces Zen abre una nueva y deja la Glance bloqueada).
+      const stillOurs = glanceTab.isConnected && glanceTab.hasAttribute("zen-glance-tab")
+        && gBrowser.selectedTab === glanceTab && gBrowser.tabs.length > 1;
+      if (animating() || !stillOurs) return;
+      await Promise.race([glance.closeGlance({ onTabClose: true, skipPermitUnload: true }), sleep(1500)]);
+    })()
+      .catch((e) => console.error("[WhatsApp to Essentials]", e))
+      .finally(next);
+  }
+
   // Muestra WhatsApp y abre el chat o la lista «Send message to». Corre en la ventana de la pestaña de WhatsApp.
   function route(waTab, link) {
+    if (!waTab.isConnected) return; // se cerró mientras se cerraba la Glance
     const id = ++lastRequestId;
     const waWin = winOf(waTab);
+    const wantsChat = !!(link.phone || link.text);
+    const pending = waTab.hasAttribute("pending");
+    if (wantsChat && pending) {
+      // Pestaña dormida: al seleccionarla, Zen la restaura con su dirección guardada, que pisaría el enlace.
+      // Se carga el enlace cuando Firefox avisa de que acabó (SSTabRestored); respaldo a los 10 s.
+      let fired = false;
+      const loadLink = () => {
+        if (fired) return;
+        fired = true;
+        waTab.removeEventListener("SSTabRestored", loadLink);
+        if (waTab.isConnected && id === lastRequestId) reload(waTab, link.target);
+      };
+      waTab.addEventListener("SSTabRestored", loadLink);
+      setTimeout(loadLink, 10000);
+    }
     waWin.gBrowser.selectedTab = waTab;
     if (waWin !== window) waWin.focus();
     markLatest(waTab, id);
-    if (!link.phone && !link.text) return; // nada que abrir: basta con mostrar WhatsApp
-    const asleep = () => waTab.hasAttribute("pending") || hostOf(waTab.linkedBrowser) !== WA_HOST;
-    if (asleep()) {
-      // Pestaña dormida o descargada: al seleccionarla, Zen la restaura con su dirección guardada, que pisaría
-      // el enlace. Se espera a que vuelva a estar en WhatsApp (máx. 10 s) y entonces se carga el enlace.
-      const deadline = Date.now() + 10000;
-      const waitRestore = () => {
-        if (!waTab.isConnected || id !== lastRequestId) return;
-        if (asleep() && Date.now() < deadline) {
-          setTimeout(waitRestore, 200);
-          return;
-        }
-        setTimeout(() => reload(waTab, link.target), 500); // margen para que arranque la restauración
-      };
-      setTimeout(waitRestore, 200);
+    if (!wantsChat || pending) return;
+    if (hostOf(waTab.linkedBrowser) !== WA_HOST) {
+      reload(waTab, link.target); // descargada sin restauración pendiente: cargar el enlace directamente
     } else {
       handleInTab(waTab, link, id);
     }
