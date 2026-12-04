@@ -253,9 +253,8 @@
       const channel = subject.QueryInterface(Ci.nsIHttpChannel);
       const loadInfo = channel.loadInfo;
       if (loadInfo?.externalContentPolicyType !== Ci.nsIContentPolicy.TYPE_DOCUMENT) return;
-      // Solo tras una acción del usuario (clic/tecla en la página, otra app) o cargas del propio navegador
-      // (barra de direcciones, marcadores): una web no puede activarlo por su cuenta.
-      if (!loadInfo.hasValidUserGestureActivation && !loadInfo.triggeringPrincipal?.isSystemPrincipal) return;
+      // Como la app instalada: cualquier enlace de WhatsApp que abra una página (los «Compartir» de
+      // Facebook y otras webs se abren por script, sin gesto del usuario).
 
       const link = parseLink(channel.URI);
       if (!link) return;
@@ -283,7 +282,8 @@
         gBrowser.selectedTab = waTab;
         markLatest(waTab, id);
         if (!link.phone) {
-          if (link.text) copyAndNotify(waTab, link.text); // sin número: el usuario elige el chat
+          // Sin número: WhatsApp Web muestra «Send message to» para elegir el chat (requiere cargar la URL).
+          if (link.text) reload(waTab, link.target);
         } else if (waTab.hasAttribute("pending")) {
           reload(waTab, link.target); // pestaña dormida: no hay página donde abrir el chat
         } else {

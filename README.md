@@ -12,16 +12,16 @@ A Zen Browser mod (for [Sine](https://github.com/CosmoCreeper/Sine)) that opens 
 ## How it behaves
 
 - **Link with a phone number**: opens that chat inside the already loaded tab, with the text pre-filled, without reloading.
-- **Link without a number** (for example, Facebook's "Share"): copies the text, switches to WhatsApp and shows a bar: *Text copied: pick a chat and paste with Ctrl+V*.
+- **Link without a number** (for example, Facebook's "Share"): switches to WhatsApp and shows WhatsApp's own *Send message to* picker with the text ready, like the desktop app. WhatsApp Web reloads for this (2-3 s).
 - **WhatsApp tab unloaded, or opening fails**: reloads the tab with the chat as a fallback.
 
 With no WhatsApp tab open, the link goes straight to WhatsApp Web in the same tab.
 
 ## Privacy & behavior
 
-- It acts only after a user action (a click or key press on the page, a link from another app, the address bar or a bookmark), not on a page's own.
+- Like the installed app, it handles any WhatsApp link a page opens, including "Share" buttons that open it by script. A page could therefore switch you to your WhatsApp tab or pre-fill a message, which you would see immediately.
 - It never sends a message for you: you always press Send.
-- It may write the shared text to your clipboard.
+- If a chat opens but its text can't be filled in, the text is copied to your clipboard and a bar tells you to paste it.
 - The mod makes no network requests of its own; opening the chat uses WhatsApp Web just as the original link would (the fallback reload sends the number and text to WhatsApp Web, like the link).
 - The notification follows Zen's interface language (English or Spanish).
 
@@ -52,8 +52,8 @@ Mod de Zen Browser (para Sine) que abre los enlaces de WhatsApp (`wa.me`, `api.w
 
 **Instalación:** instala Sine, luego «WhatsApp to Essentials» desde su tienda o añade `contrerasdaniel142/zen-whatsapp-essentials` en el campo de instalación (para instalar desde un repo hay que activar «Enable installing JS from unofficial sources»). Reinicia Zen y fija `https://web.whatsapp.com` en Esenciales.
 
-**Los tres casos:** un enlace con número abre ese chat dentro de la pestaña ya cargada, con el texto escrito, sin recargar; un enlace sin número (por ejemplo, Compartir de Facebook) copia el texto, cambia a WhatsApp y muestra la barra «Texto copiado: elige el chat y pega con Ctrl+V»; si la pestaña está dormida o la apertura falla, recarga la pestaña con el chat como respaldo. Sin pestaña de WhatsApp, el enlace va directo a WhatsApp Web en la misma pestaña.
+**Los tres casos:** un enlace con número abre ese chat dentro de la pestaña ya cargada, con el texto escrito, sin recargar; un enlace sin número (por ejemplo, Compartir de Facebook) cambia a WhatsApp y muestra su lista «Send message to» con el texto listo, como la app de escritorio (WhatsApp Web recarga 2-3 s); si la pestaña está dormida o la apertura falla, recarga la pestaña con el chat como respaldo. Sin pestaña de WhatsApp, el enlace va directo a WhatsApp Web en la misma pestaña.
 
-**Privacidad:** solo actúa tras una acción tuya (clic o tecla en la página, un enlace desde otra app, la barra de direcciones o un marcador), nunca por iniciativa de una web; nunca envía el mensaje por ti (siempre pulsas Enviar); puede escribir el texto en el portapapeles; no hace peticiones de red propias (abrir el chat usa WhatsApp Web igual que el enlace, y la recarga de respaldo le envía el número y el texto como lo haría el enlace); y el aviso sigue el idioma de la interfaz de Zen.
+**Privacidad:** como la app instalada, atiende cualquier enlace de WhatsApp que abra una página, también los «Compartir» que se abren por script (una web podría llevarte a WhatsApp o dejar un mensaje escrito, y lo verías al momento); nunca envía el mensaje por ti (siempre pulsas Enviar); si un chat se abre pero no se puede escribir el texto, lo copia al portapapeles y te avisa; no hace peticiones de red propias (abrir el chat usa WhatsApp Web igual que el enlace, y la recarga de respaldo le envía el número y el texto como lo haría el enlace); y el aviso sigue el idioma de la interfaz de Zen.
 
 **Limitaciones:** no intercepta `whatsapp://`; «gana el último enlace» supone una ventana por pestaña de WhatsApp; usa módulos internos de WhatsApp Web, que pueden cambiar: si cambian, recurre a recargar.
