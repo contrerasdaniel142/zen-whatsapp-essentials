@@ -311,8 +311,28 @@
 
       // Lo atiende la ventana de WhatsApp: si esta es una emergente que se va a cerrar, sus temporizadores morirían.
       const waWin = winOf(waTab);
-      setTimeout(() => (waWin.__waessRoute || route)(waTab, link), 0);
+      const go = () => (waWin.__waessRoute || route)(waTab, link);
 
+      // Glance (vista previa de Zen): cambiar de pestaña mientras se anima la rompe y no deja cerrarla.
+      // Se espera a que acabe de abrirse, se cierra y luego se cambia a WhatsApp.
+      if (wasBlank && sourceTab.hasAttribute("zen-glance-tab") && window.gZenGlanceManager) {
+        let done = false;
+        const closeThenGo = () => {
+          if (done) return;
+          done = true;
+          try {
+            if (sourceTab.isConnected) gZenGlanceManager.closeGlance({ noAnimation: true, skipPermitUnload: true });
+          } catch (e) {
+            console.error("[WhatsApp to Essentials]", e);
+          }
+          setTimeout(go, 0);
+        };
+        window.addEventListener("GlanceOpen", () => setTimeout(closeThenGo, 50), { once: true });
+        setTimeout(closeThenGo, 1500);
+        return;
+      }
+
+      setTimeout(go, 0);
       if (isPopup) {
         setTimeout(() => window.close(), 0);
       } else if (wasBlank) {
@@ -338,7 +358,18 @@
     markLatest(waTab, id);
     if (!link.phone && !link.text) return; // nada que abrir: basta con mostrar WhatsApp
     if (waTab.hasAttribute("pending")) {
-      reload(waTab, link.target); // pestaña dormida: no hay página donde abrir el chat
+      // Pestaña dormida: al seleccionarla, Zen la restaura con su dirección guardada, que pisaría el enlace.
+      // Se espera a que acabe de restaurarse (máx. 10 s) y entonces se carga el enlace.
+      const deadline = Date.now() + 10000;
+      const waitRestore = () => {
+        if (!waTab.isConnected || id !== lastRequestId) return;
+        if (waTab.hasAttribute("pending") && Date.now() < deadline) {
+          setTimeout(waitRestore, 200);
+          return;
+        }
+        setTimeout(() => reload(waTab, link.target), 500); // margen para que arranque la restauración
+      };
+      setTimeout(waitRestore, 200);
     } else {
       handleInTab(waTab, link, id);
     }
