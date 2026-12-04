@@ -50,6 +50,9 @@
     }
   }
 
+  // Ventana a la que pertenece una pestaña (en Zen, `ownerGlobal` puede llegar vacío desde el script).
+  const winOf = (tab) => tab.ownerDocument?.defaultView || window;
+
   // Prioriza la de Esenciales; si no, cualquier pestaña fijada de WhatsApp Web.
   function findWhatsAppTab() {
     const isWa = (t) => {
@@ -220,7 +223,7 @@
   // Copia el texto y muestra una barra de aviso en la pestaña de WhatsApp durante 8 s.
   function copyAndNotify(waTab, text) {
     Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(text);
-    const box = waTab.ownerGlobal.gBrowser.getNotificationBox(waTab.linkedBrowser);
+    const box = winOf(waTab).gBrowser.getNotificationBox(waTab.linkedBrowser);
     Promise.resolve(
       box.appendNotification("waess-copied", {
         label: copiedLabel(),
@@ -307,7 +310,7 @@
       const wasBlank = !sourceTab.pinned && justOpened(tabBorn.get(sourceTab));
 
       // Lo atiende la ventana de WhatsApp: si esta es una emergente que se va a cerrar, sus temporizadores morirían.
-      const waWin = waTab.ownerGlobal;
+      const waWin = winOf(waTab);
       setTimeout(() => (waWin.__waessRoute || route)(waTab, link), 0);
 
       if (isPopup) {
@@ -329,8 +332,9 @@
   // Muestra WhatsApp y abre el chat o la lista «Send message to». Corre en la ventana de la pestaña de WhatsApp.
   function route(waTab, link) {
     const id = ++lastRequestId;
-    waTab.ownerGlobal.gBrowser.selectedTab = waTab;
-    waTab.ownerGlobal.focus();
+    const waWin = winOf(waTab);
+    waWin.gBrowser.selectedTab = waTab;
+    if (waWin !== window) waWin.focus();
     markLatest(waTab, id);
     if (!link.phone && !link.text) return; // nada que abrir: basta con mostrar WhatsApp
     if (waTab.hasAttribute("pending")) {
