@@ -10,6 +10,7 @@
   const MSG = "waess:result";
   const TIMEOUT_MS = 8000;
   let lastRequestId = 0;
+  const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
 
   // Datos del enlace de WhatsApp ({phone, text, target}), o null si no es un enlace para chatear/compartir.
   function parseLink(uri) {
@@ -345,6 +346,16 @@
   const tabBorn = new WeakMap();
   gBrowser.tabContainer.addEventListener("TabOpen", (e) => tabBorn.set(e.target, Date.now()));
 
-  Services.obs.addObserver(observer, TOPIC);
-  window.addEventListener("unload", () => Services.obs.removeObserver(observer, TOPIC), { once: true });
+  // Si algo falla, el enlace sigue su curso normal y el error queda en la Consola del navegador.
+  const safeObserver = {
+    observe(subject) {
+      try {
+        observer.observe(subject);
+      } catch (e) {
+        console.error("[WhatsApp to Essentials]", e);
+      }
+    },
+  };
+  Services.obs.addObserver(safeObserver, TOPIC);
+  window.addEventListener("unload", () => Services.obs.removeObserver(safeObserver, TOPIC), { once: true });
 })();
