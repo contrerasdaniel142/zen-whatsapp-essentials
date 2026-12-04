@@ -1,0 +1,22 @@
+{
+  "id": "whatsapp-essentials",
+  "homepage": "https://github.com/contrerasdaniel142/zen-whatsapp-essentials",
+  "author": "contrerasdaniel142",
+  "name": "WhatsApp to Essentials",
+  "description": "Opens WhatsApp share and chat links in your WhatsApp Web tab in Essentials, without reloading it.",
+  "version": "1.1.0",
+  "createdAt": "2026-12-03",
+  "updatedAt": "2026-12-03",
+  "readme": "https://raw.githubusercontent.com/contrerasdaniel142/zen-whatsapp-essentials/main/README.md",
+  "image": "https://raw.githubusercontent.com/contrerasdaniel142/zen-whatsapp-essentials/main/assets/preview.png",
+  "scripts": {
+    "whatsapp-essentials.uc.js": {
+      "name": "Link router",
+      "description": "Sends WhatsApp links to your WhatsApp Web tab and opens the chat in place.",
+      "include": ["chrome://browser/content/browser.xhtml"]
+    }
+  },
+  "tags": ["chrome", "utility"],
+  "fork": ["zen"],
+  "ai": "yes"
+}
