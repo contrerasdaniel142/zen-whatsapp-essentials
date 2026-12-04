@@ -50,6 +50,14 @@
     }
   }
 
+  const hostOf = (browser) => {
+    try {
+      return browser.currentURI.host;
+    } catch {
+      return "";
+    }
+  };
+
   // Ventana a la que pertenece una pestaña (en Zen, `ownerGlobal` puede llegar vacío desde el script).
   const winOf = (tab) => tab.ownerDocument?.defaultView || window;
 
@@ -236,8 +244,6 @@
   function handleInTab(waTab, link, id) {
     const browser = waTab.linkedBrowser;
     const mm = browser.messageManager;
-    const startURI = browser.currentURI?.spec;
-    const startBC = browser.browsingContext;
     let done = false;
     let timer = null;
 
@@ -253,8 +259,8 @@
           if (link.text) copyAndNotify(waTab, link.text); // chat abierto pero falló el texto
           return;
         }
-        // Sin respuesta y la pestaña navegó entretanto: no recargar encima.
-        if (!r && (browser.currentURI?.spec !== startURI || browser.browsingContext !== startBC)) return;
+        // Sin respuesta (p. ej. la pestaña cambió de proceso al cargar): recargar solo si sigue en WhatsApp.
+        if (!r && hostOf(browser) !== WA_HOST) return;
         reload(waTab, link.target);
       } catch {
         // La pestaña pudo cerrarse o cambiar de proceso durante la espera: no hay nada que hacer.
@@ -317,15 +323,16 @@
       // Se espera a que acabe de abrirse, se cierra y luego se cambia a WhatsApp.
       if (wasBlank && sourceTab.hasAttribute("zen-glance-tab") && window.gZenGlanceManager) {
         let done = false;
-        const closeThenGo = () => {
+        const closeThenGo = async () => {
           if (done) return;
           done = true;
           try {
-            if (sourceTab.isConnected) gZenGlanceManager.closeGlance({ noAnimation: true, skipPermitUnload: true });
+            // Igual que la X de la Glance (con noAnimation, Zen la convierte en pestaña normal en vez de cerrarla).
+            if (sourceTab.isConnected) await gZenGlanceManager.closeGlance({ onTabClose: true, skipPermitUnload: true });
           } catch (e) {
             console.error("[WhatsApp to Essentials]", e);
           }
-          setTimeout(go, 0);
+          go();
         };
         window.addEventListener("GlanceOpen", () => setTimeout(closeThenGo, 50), { once: true });
         setTimeout(closeThenGo, 1500);
@@ -357,13 +364,14 @@
     if (waWin !== window) waWin.focus();
     markLatest(waTab, id);
     if (!link.phone && !link.text) return; // nada que abrir: basta con mostrar WhatsApp
-    if (waTab.hasAttribute("pending")) {
-      // Pestaña dormida: al seleccionarla, Zen la restaura con su dirección guardada, que pisaría el enlace.
-      // Se espera a que acabe de restaurarse (máx. 10 s) y entonces se carga el enlace.
+    const asleep = () => waTab.hasAttribute("pending") || hostOf(waTab.linkedBrowser) !== WA_HOST;
+    if (asleep()) {
+      // Pestaña dormida o descargada: al seleccionarla, Zen la restaura con su dirección guardada, que pisaría
+      // el enlace. Se espera a que vuelva a estar en WhatsApp (máx. 10 s) y entonces se carga el enlace.
       const deadline = Date.now() + 10000;
       const waitRestore = () => {
         if (!waTab.isConnected || id !== lastRequestId) return;
-        if (waTab.hasAttribute("pending") && Date.now() < deadline) {
+        if (asleep() && Date.now() < deadline) {
           setTimeout(waitRestore, 200);
           return;
         }
