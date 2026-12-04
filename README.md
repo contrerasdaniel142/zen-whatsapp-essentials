@@ -28,6 +28,7 @@ With no WhatsApp tab open, the link goes straight to WhatsApp Web in the same ta
 
 ## Limitations
 
+- Phone numbers must include the country code (for example `wa.me/57310…`, not `wa.me/310…`); otherwise WhatsApp reports the number as invalid.
 - `whatsapp://` links are not intercepted.
 - "The last link wins" assumes one window per WhatsApp tab.
 - It uses WhatsApp Web's internal modules, which can change: if they do, the mod falls back to reloading.
@@ -57,4 +58,4 @@ Mod de Zen Browser (para Sine) que abre los enlaces de WhatsApp (`wa.me`, `api.w
 
 **Privacidad:** como la app instalada, atiende cualquier enlace de WhatsApp que abra una página, también los «Compartir» que se abren por script (una web podría llevarte a WhatsApp o dejar un mensaje escrito, y lo verías al momento); nunca envía el mensaje por ti (siempre pulsas Enviar); si un chat se abre pero no se puede escribir el texto, lo copia al portapapeles y te avisa; no hace peticiones de red propias (abrir el chat usa WhatsApp Web igual que el enlace, y la recarga de respaldo le envía el número y el texto como lo haría el enlace); y el aviso sigue el idioma de la interfaz de Zen.
 
-**Limitaciones:** no intercepta `whatsapp://`; «gana el último enlace» supone una ventana por pestaña de WhatsApp; usa módulos internos de WhatsApp Web, que pueden cambiar: si cambian, recurre a recargar.
+**Limitaciones:** el número debe llevar el código de país (`wa.me/57310…`, no `wa.me/310…`); no intercepta `whatsapp://`; «gana el último enlace» supone una ventana por pestaña de WhatsApp; usa módulos internos de WhatsApp Web, que pueden cambiar: si cambian, recurre a recargar.
