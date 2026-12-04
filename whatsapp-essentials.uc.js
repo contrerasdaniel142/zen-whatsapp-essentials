@@ -58,7 +58,11 @@
         return false;
       }
     };
-    const tabs = [...gBrowser.tabs].filter(isWa);
+    // Busca en esta ventana y en las demás ventanas normales (los «Compartir» suelen abrirse en una ventana emergente).
+    const wins = [window, ...Services.wm.getEnumerator("navigator:browser")]
+      .filter((w, i, all) => all.indexOf(w) === i && w.gBrowser && w.toolbar.visible
+        && PrivateBrowsingUtils.isWindowPrivate(w) === PrivateBrowsingUtils.isWindowPrivate(window));
+    const tabs = wins.flatMap((w) => [...w.gBrowser.tabs]).filter(isWa);
     return tabs.find((t) => t.hasAttribute("zen-essential")) || tabs.find((t) => t.pinned) || null;
   }
 
@@ -71,7 +75,7 @@
   async function openInLoadedWhatsApp({ phone, text, id }) {
     const fail = (code, opened = false) => ({ ok: false, code, opened });
     text = text || null;
-    if (location.origin !== "https://web.whatsapp.com" || !/^\d+$/.test(phone ?? "")) {
+    if (location.origin !== "https://web.whatsapp.com" || (phone ? !/^\d+$/.test(phone) : text === null)) {
       return fail("invalid-request");
     }
     const load = (name) => {
@@ -91,6 +95,27 @@
     const stale = () => globalThis.__waessLatest !== id;
 
     try {
+      if (!phone) {
+        // Sin número: la lista «Send message to» de WhatsApp (la misma que abre /send?text= al arrancar).
+        let jsr, modals, react;
+        const pickerDeadline = Date.now() + 4000;
+        for (;;) {
+          jsr = load("JSResourceForInteraction");
+          modals = load("WAWebModalManager")?.ModalManager;
+          react = load("react");
+          if (typeof jsr === "function" && typeof modals?.open === "function" && react?.createElement
+            && load("WAWebCmd")?.Cmd && load("WAWebCmd").Cmd.isMainLoaded !== false) break;
+          if (Date.now() > pickerDeadline) return fail("unavailable");
+          await sleep(200);
+        }
+        // Límite de 3 s: si la descarga tarda más, se recarga y no debe abrirse luego otra lista encima.
+        const Picker = await Promise.race([jsr("WAWebSendMsgModalImpl.react").load(), sleep(3000).then(() => null)]);
+        if (typeof Picker !== "function") return fail("unavailable");
+        if (stale()) return fail("superseded");
+        modals.open(react.createElement(Picker, { msgText: text }));
+        return { ok: true, code: "", opened: true };
+      }
+
       let cmd, factory, chats, findChat, compose;
       const modulesDeadline = Date.now() + 4000;
       for (;;) {
@@ -194,7 +219,7 @@
   // Copia el texto y muestra una barra de aviso en la pestaña de WhatsApp durante 8 s.
   function copyAndNotify(waTab, text) {
     Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(text);
-    const box = gBrowser.getNotificationBox(waTab.linkedBrowser);
+    const box = waTab.ownerGlobal.gBrowser.getNotificationBox(waTab.linkedBrowser);
     Promise.resolve(
       box.appendNotification("waess-copied", {
         label: copiedLabel(),
@@ -273,26 +298,21 @@
       if (waTab === sourceTab) return; // la propia pestaña de WhatsApp: no tocar (evita bucles)
 
       channel.cancel(Cr.NS_BINDING_ABORTED);
-      const id = ++lastRequestId;
 
-      // Si el enlace abrió una pestaña nueva y vacía, se cierra.
-      const wasBlank = !sourceTab.pinned && (!browser.currentURI || browser.currentURI.spec === "about:blank");
+      // Abierta solo para este enlace: vacía, o abierta hace < 3 s sin más historial (p. ej. tras l.facebook.com).
+      const justOpened = (since) => !browser.currentURI || browser.currentURI.spec === "about:blank"
+        || (since && Date.now() - since < 3000 && (browser.browsingContext?.sessionHistory?.count ?? Infinity) <= 1);
+      const isPopup = !window.toolbar.visible && gBrowser.tabs.length === 1 && justOpened(windowBorn);
+      const wasBlank = !sourceTab.pinned && justOpened(tabBorn.get(sourceTab));
 
-      setTimeout(() => {
-        gBrowser.selectedTab = waTab;
-        markLatest(waTab, id);
-        if (!link.phone) {
-          // Sin número: WhatsApp Web muestra «Send message to» para elegir el chat (requiere cargar la URL).
-          if (link.text) reload(waTab, link.target);
-        } else if (waTab.hasAttribute("pending")) {
-          reload(waTab, link.target); // pestaña dormida: no hay página donde abrir el chat
-        } else {
-          handleInTab(waTab, link, id);
-        }
-      }, 0);
+      // Lo atiende la ventana de WhatsApp: si esta es una emergente que se va a cerrar, sus temporizadores morirían.
+      const waWin = waTab.ownerGlobal;
+      setTimeout(() => (waWin.__waessRoute || route)(waTab, link), 0);
 
-      // Si se abrió como Glance (vista previa de Zen), se cierra al acabar su animación; si no, se quita la pestaña.
-      if (wasBlank) {
+      if (isPopup) {
+        setTimeout(() => window.close(), 0);
+      } else if (wasBlank) {
+        // Si se abrió como Glance (vista previa de Zen), se cierra al acabar su animación; si no, se quita la pestaña.
         setTimeout(() => {
           if (!sourceTab.isConnected) return;
           if (sourceTab.hasAttribute("zen-glance-tab") && window.gZenGlanceManager) {
@@ -304,6 +324,26 @@
       }
     },
   };
+
+  // Muestra WhatsApp y abre el chat o la lista «Send message to». Corre en la ventana de la pestaña de WhatsApp.
+  function route(waTab, link) {
+    const id = ++lastRequestId;
+    waTab.ownerGlobal.gBrowser.selectedTab = waTab;
+    waTab.ownerGlobal.focus();
+    markLatest(waTab, id);
+    if (!link.phone && !link.text) return; // nada que abrir: basta con mostrar WhatsApp
+    if (waTab.hasAttribute("pending")) {
+      reload(waTab, link.target); // pestaña dormida: no hay página donde abrir el chat
+    } else {
+      handleInTab(waTab, link, id);
+    }
+  }
+  window.__waessRoute = route;
+
+  // Cuándo se abrió esta ventana y cada pestaña, para reconocer las que abre un «Compartir».
+  const windowBorn = Date.now();
+  const tabBorn = new WeakMap();
+  gBrowser.tabContainer.addEventListener("TabOpen", (e) => tabBorn.set(e.target, Date.now()));
 
   Services.obs.addObserver(observer, TOPIC);
   window.addEventListener("unload", () => Services.obs.removeObserver(observer, TOPIC), { once: true });
